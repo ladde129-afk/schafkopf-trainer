@@ -1908,7 +1908,7 @@ function advIntroHTML(first) {
       <li>Karte <b>nach oben aus dem Fächer ziehen</b>, um sie zu spielen. Du kannst sie auch schon ziehen, bevor du dran bist.</li>
       <li>Der Knopf <b>„Warum?“</b> rechts erklärt jeden Zug im Stich.</li>
       <li>Trag deinen <b>Namen</b> und euren gemeinsamen <b>Gruppennamen</b> ein.</li>
-      <li>Nach deinem ersten Versuch erscheint sofort der Knopf <b>„Per WhatsApp an die Gruppe schicken“</b> – damit kommt dein Ergebnis in die Rangliste.</li>
+      <li>Nach deinem ersten Versuch erscheint sofort der Knopf <b>„Per WhatsApp an den Spielleiter schicken“</b>. Schick dein Ergebnis <b>privat</b> an den Spielleiter, nicht in die Gruppe – so bleibt der Gruppenchat übersichtlich und dein Ergebnis kommt trotzdem in die Rangliste.</li>
     </ul></div>
   </div>
   <div class="xi-ask"><h3>Alles verstanden?</h3>
@@ -2102,7 +2102,7 @@ function renderAdvent() {
     : `<div class="wis"><div class="wis-h">Schafkopf-Weisheit des Tages</div><div class="wis-t wis-soon">Ab dem 1. Dezember steht hier jeden Tag eine neue Weisheit vom Kartentisch.</div></div>`;
   $('advInfo').classList.toggle('hidden', !info);
   const tn = new Date().getDate(), te = isToday(tn) ? adv.d[tn] : null;
-  $('advRemind').innerHTML = te && !te.sent ? `<div class="remind"><div><b>Dein Ergebnis von heute ist noch nicht geteilt!</b><br>Türchen ${tn}: ${te.f} Punkte – schick es in die Gruppe, damit es in der Rangliste zählt.</div><button class="btn wa" id="remWa">Jetzt teilen</button></div>` : '';
+  $('advRemind').innerHTML = te && !te.sent ? `<div class="remind"><div><b>Dein Ergebnis von heute ist noch nicht geteilt!</b><br>Türchen ${tn}: ${te.f} Punkte – schick es privat an den Spielleiter, damit es in der Rangliste zählt.</div><button class="btn wa" id="remWa">Jetzt teilen</button></div>` : '';
   if ($('remWa')) $('remWa').onclick = () => showSharePrompt(tn, showAdvent);
   $('advDoors').innerHTML = DOOR_ORDER.map(n => {
     const L = ADVENT[n - 1], e = adv.d[n], open = doorOpen(n), past = doorPast(n), lab = levelLabel(L);
@@ -2154,7 +2154,7 @@ function setupAdvent() {
   $('advShare').onclick = () => {
     const txt = advShareText();
     const ta = $('advShareTxt'); ta.value = txt; ta.classList.remove('hidden'); ta.select();
-    try { navigator.clipboard.writeText(txt).then(() => { $('advShareOk').textContent = 'Kopiert! Jetzt in eure Gruppe schicken.'; }, () => { $('advShareOk').textContent = 'Text markieren und kopieren.'; }); }
+    try { navigator.clipboard.writeText(txt).then(() => { $('advShareOk').textContent = 'Kopiert! Jetzt privat an den Spielleiter schicken.'; }, () => { $('advShareOk').textContent = 'Text markieren und kopieren.'; }); }
     catch (e) { $('advShareOk').textContent = 'Text markieren und kopieren.'; }
   };
   $('advAdd').onclick = () => {
@@ -2195,8 +2195,8 @@ function showSharePrompt(n, after) {
   const txt = advShareText(n), e = adv.d[n];
   openModal(`<div class="sharep">
     <div class="sp-top"><div class="sp-stars">${starStr(e.fs)}</div><h2>Türchen ${n} geschafft!</h2><div class="sp-pts">${e.f} Punkte</div></div>
-    <p><b>Nicht vergessen:</b> Schick dein Ergebnis gleich in eure Gruppe – sonst taucht es in der Rangliste nicht auf.</p>
-    <a class="btn wa" id="spWa" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Per WhatsApp an die Gruppe schicken</a>
+    <p><b>Nicht vergessen:</b> Schick dein Ergebnis gleich <b>privat an den Spielleiter</b> (nicht in die Gruppe) – sonst taucht es in der Rangliste nicht auf.</p>
+    <a class="btn wa" id="spWa" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Per WhatsApp an den Spielleiter schicken</a>
     <button class="btn" id="spCopy">Text kopieren (für andere Apps)</button>
     <p class="small ok" id="spOk"></p>
     <details class="sp-prev"><summary>Das wird verschickt</summary><pre>${esc(txt)}</pre></details>
@@ -2204,10 +2204,10 @@ function showSharePrompt(n, after) {
   </div>`, false);
   $('modalBox').classList.add('spbox');
   const done = () => { adv.d[n].sent = 1; saveAdv(); };
-  $('spWa').onclick = () => { done(); $('spOk').textContent = 'WhatsApp wird geöffnet – dort eure Gruppe auswählen und senden.'; };
+  $('spWa').onclick = () => { done(); $('spOk').textContent = 'WhatsApp wird geöffnet – dort den Chat mit dem Spielleiter auswählen und senden.'; };
   $('spCopy').onclick = () => {
     done();
-    try { navigator.clipboard.writeText(txt).then(() => { $('spOk').textContent = 'Kopiert! Jetzt in eure Gruppe einfügen.'; }, () => { $('spOk').textContent = 'Kopieren ging nicht – bitte unten aufklappen und markieren.'; }); }
+    try { navigator.clipboard.writeText(txt).then(() => { $('spOk').textContent = 'Kopiert! Jetzt im privaten Chat mit dem Spielleiter einfügen.'; }, () => { $('spOk').textContent = 'Kopieren ging nicht – bitte unten aufklappen und markieren.'; }); }
     catch (err) { $('spOk').textContent = 'Kopieren ging nicht – bitte unten aufklappen und markieren.'; }
   };
   $('spLater').onclick = after; $('spNext').onclick = after;
