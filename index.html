@@ -331,7 +331,7 @@ tr.mine td{background:#fff4d6;font-weight:600}
 .ch-side .btn{margin-top:6px}
 .small{font-size:12.5px;line-height:1.5}.ok{color:var(--good)}
 .ch-tab{width:100%;border-collapse:collapse;font-size:13px}.ch-tab th,.ch-tab td{padding:4px 5px;border-bottom:1px solid #eee5d6;text-align:left}
-.ch-tab tr.me td{background:#fff4d6;font-weight:600}.rk-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}.rk{width:auto;min-width:100%}.rk th,.rk td{white-space:nowrap}.rk .rk-n{position:sticky;left:0;background:#fbf7ef;z-index:1;max-width:120px;overflow:hidden;text-overflow:ellipsis}.rk tr.me .rk-n{background:#fff4d6}.rk .rk-d{text-align:right;color:#5b4a36;min-width:30px}.rk .rk-x{color:#c8bba6}.rk .rk-top{color:var(--good);font-weight:700}.rk .rk-s{text-align:right;padding-left:10px}.rk .rk-b{font-size:12px}.ch-tab td.win{color:var(--good);font-weight:700}
+.ch-tab tr.me td{background:#fff4d6;font-weight:600}.rk-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}.rk{width:auto;min-width:100%}.rk th,.rk td{white-space:nowrap}.rk .rk-n{position:sticky;left:0;background:#fbf7ef;z-index:1;max-width:120px;overflow:hidden;text-overflow:ellipsis}.rk tr.me .rk-n{background:#fff4d6}.rk .rk-d{text-align:right;color:#5b4a36;min-width:30px}.rk .rk-x{color:#c8bba6}.rk .rk-top{color:var(--good);font-weight:700}.rk .rk-void{text-decoration:line-through;color:#b9ab95}.rk .rk-s{text-align:right;padding-left:10px}.rk .rk-b{font-size:12px}.ch-tab td.win{color:var(--good);font-weight:700}
 .lnk{font:inherit;font-size:12px;background:none;border:none;color:#3d6fb8;cursor:pointer;padding:0}
 .lvres{background:#2a1a0c;color:#f1e6cf;border-radius:12px;padding:12px 14px;margin-bottom:12px}
 .lv-t{font-family:Georgia,serif;font-weight:700;font-size:16px}
@@ -2031,12 +2031,15 @@ function startDoor(i) {
   if (gaudi && !doorPast(L.n)) { showAdvent(); return; }
   levelMode = { kind: 'adv', n: L.n, idx: i, gaudi }; warmup = false;
   showTraining();
-  startGame({ type: L.type, trumpSuit: L.trumpSuit, declarer: L.declarer, calledSuit: L.declarer === 0 && L.type === 'sau' ? -1 : L.calledSuit, dealer: L.dealer, hands: L.hands.map(h => h.slice()) });
+  startGame({ type: L.type, trumpSuit: L.trumpSuit, declarer: L.declarer, calledSuit: L.calledSuit, announceCall: L.declarer === 0 && L.type === 'sau', dealer: L.dealer, hands: L.hands.map(h => h.slice()) });
 }
 // Hat dieses Gerät eigene Ergebnisse? Wenn nicht (z. B. Spielleiter am Mac), darf der eigene Code von einem anderen Gerät eingefügt werden.
 const playedHere = () => Object.keys(adv.d).length > 0;
 const selfRows = () => playedHere() || !adv.friends.some(f => pkey(f.name) === pkey(adv.name));
-function advTotals(d) { let total = 0, done = 0, stars = 0; for (const k in d) { done++; total += d[k].f; stars += d[k].fs || 0; } return { total, done, stars }; }
+// Türchen, die aus der Wertung genommen wurden (5: Rufsau war frei wählbar → keine Chancengleichheit)
+const ADV_VOID = [5];
+const advVoid = n => ADV_VOID.includes(+n);
+function advTotals(d) { let total = 0, done = 0, stars = 0; for (const k in d) { done++; if (advVoid(k)) continue; total += d[k].f; stars += d[k].fs || 0; } return { total, done, stars }; }
 
 // ---- Code: SKA1.<gruppe>.<name>.<punkte>.<prüfsumme> ----
 const enc = s => b64u(Array.from(new TextEncoder().encode(s)));
@@ -2134,7 +2137,7 @@ function renderAdvBoard() {
   dedupeFriends();
   const myPts = Array.from({ length: 24 }, (_, i) => adv.d[i + 1] ? adv.d[i + 1].f : 255);
   const mine = selfRows() ? adv.friends.find(f => pkey(f.name) === pkey(adv.name)) : null;
-  const sum = pts => { let total = 0, done = 0; pts.forEach(p => { if (p !== 255 && p != null) { total += p; done++; } }); return { total, done }; };
+  const sum = pts => { let total = 0, done = 0; pts.forEach((p, k) => { if (p !== 255 && p != null) { done++; if (!advVoid(k + 1)) total += p; } }); return { total, done }; };
   const rows = (selfRows() ? [{ name: adv.name + ' (du)', pts: myPts, me: true }] : [])
     .concat(adv.friends.map((f, i) => ({ name: f.name, pts: f.pts, i })).filter(r => !(mine && r.i === adv.friends.indexOf(mine) && playedHere())));
   rows.forEach(r => Object.assign(r, sum(r.pts)));
@@ -2142,9 +2145,9 @@ function renderAdvBoard() {
   let last = 0; rows.forEach(r => r.pts.forEach((p, k) => { if (p !== 255 && p != null) last = Math.max(last, k + 1); }));
   const td = new Date(); if (td.getFullYear() === ADV_YEAR && td.getMonth() === 11) last = Math.max(last, Math.min(24, td.getDate()));
   const cols = Array.from({ length: Math.max(1, last) }, (_, k) => k);
-  const best = cols.map(k => Math.max(-1, ...rows.map(r => r.pts[k] !== 255 && r.pts[k] != null ? r.pts[k] : -1)));
+  const best = cols.map(k => advVoid(k + 1) ? -2 : Math.max(-1, ...rows.map(r => r.pts[k] !== 255 && r.pts[k] != null ? r.pts[k] : -1)));
   $('advBoard').innerHTML = rows.length < 1 ? '<p class="muted small">Noch niemand aus deiner Gruppe eingetragen. Lass dir die Codes schicken und füge sie oben ein.</p>' :
-    `<div class="rk-wrap"><table class="ch-tab rk"><tr><th>#</th><th class="rk-n">Name</th>${cols.map(k => `<th class="rk-d">${k + 1}.</th>`).join('')}<th class="rk-s">Summe</th><th></th></tr>${rows.map((r, j) => `<tr class="${r.me ? 'me' : ''}"><td>${j + 1}</td><td class="rk-n">${esc(r.name)}</td>${cols.map(k => { const p = r.pts[k]; return p === 255 || p == null ? '<td class="rk-d rk-x">–</td>' : `<td class="rk-d${p === best[k] ? ' rk-top' : ''}">${p}</td>`; }).join('')}<td class="rk-s"><b>${r.total}</b></td><td class="rk-b">${r.me ? '' : `<button class="lnk" data-acmp="${r.i}">Vergleich</button> <button class="lnk" data-adel="${r.i}">✕</button>`}</td></tr>`).join('')}</table></div><p class="muted small">Spalten = Türchen (Punkte pro Tag), grün = Tagesbester, – = nicht gespielt bzw. noch kein Code.</p>`;
+    `<div class="rk-wrap"><table class="ch-tab rk"><tr><th>#</th><th class="rk-n">Name</th>${cols.map(k => `<th class="rk-d${advVoid(k + 1) ? ' rk-void' : ''}">${k + 1}.</th>`).join('')}<th class="rk-s">Summe</th><th></th></tr>${rows.map((r, j) => `<tr class="${r.me ? 'me' : ''}"><td>${j + 1}</td><td class="rk-n">${esc(r.name)}</td>${cols.map(k => { const p = r.pts[k]; return p === 255 || p == null ? `<td class="rk-d rk-x${advVoid(k + 1) ? ' rk-void' : ''}">–</td>` : `<td class="rk-d${advVoid(k + 1) ? ' rk-void' : p === best[k] ? ' rk-top' : ''}">${p}</td>`; }).join('')}<td class="rk-s"><b>${r.total}</b></td><td class="rk-b">${r.me ? '' : `<button class="lnk" data-acmp="${r.i}">Vergleich</button> <button class="lnk" data-adel="${r.i}">✕</button>`}</td></tr>`).join('')}</table></div><p class="muted small">Spalten = Türchen (Punkte pro Tag), grün = Tagesbester, – = nicht gespielt bzw. noch kein Code.${ADV_VOID.length ? ` Durchgestrichen = aus der Wertung genommen (Türchen ${ADV_VOID.join(', ')}: Die Rufsau war frei wählbar, deshalb gab es keine Chancengleichheit).` : ''}</p>`;
   document.querySelectorAll('[data-acmp]').forEach(b => b.onclick = () => {
     const f = adv.friends[+b.dataset.acmp];
     const rows = ADVENT.map((L, k) => {
@@ -2165,12 +2168,12 @@ function setupAdvent() {
     const me = advTotals(adv.d);
     dedupeFriends();
     const myPts = Array.from({ length: 24 }, (_, i) => adv.d[i + 1] ? adv.d[i + 1].f : 255);
-    const rows = (selfRows() ? [{ name: adv.name, total: me.total, done: me.done, pts: myPts }] : []).concat(adv.friends.filter(f => !(playedHere() && pkey(f.name) === pkey(adv.name))).map(f => { let total = 0, done = 0; f.pts.forEach(p => { if (p !== 255 && p != null) { total += p; done++; } }); return { name: f.name, total, done, pts: f.pts }; }));
+    const rows = (selfRows() ? [{ name: adv.name, total: me.total, done: me.done, pts: myPts }] : []).concat(adv.friends.filter(f => !(playedHere() && pkey(f.name) === pkey(adv.name))).map(f => { let total = 0, done = 0; f.pts.forEach((p, k) => { if (p !== 255 && p != null) { done++; if (!advVoid(k + 1)) total += p; } }); return { name: f.name, total, done, pts: f.pts }; }));
     let lastDay = 1; rows.forEach(r => r.pts.forEach((p, k) => { if (p !== 255 && p != null) lastDay = Math.max(lastDay, k + 1); }));
     rows.sort((a, b) => b.total - a.total);
     const d = new Date(), medal = ['🥇', '🥈', '🥉'];
-    const txt = `🏆 Schafkopf-Adventskalender${adv.group ? ' · ' + adv.group : ''}\nRangliste, Stand ${d.getDate()}.${d.getMonth() + 1}.\n(in Klammern: Punkte pro Türchen)\n\n` +
-      rows.map((r, i) => `${medal[i] || (i + 1) + '.'} ${r.name} – ${r.total} Punkte (${r.pts.map(p => p === 255 || p == null ? '–' : p).slice(0, lastDay).join(' | ')})`).join('\n') +
+    const txt = `🏆 Schafkopf-Adventskalender${adv.group ? ' · ' + adv.group : ''}\nRangliste, Stand ${d.getDate()}.${d.getMonth() + 1}.\n(in Klammern: Punkte pro Türchen${ADV_VOID.length ? `; Türchen ${ADV_VOID.join(', ')} zählt nicht` : ''})\n\n` +
+      rows.map((r, i) => `${medal[i] || (i + 1) + '.'} ${r.name} – ${r.total} Punkte (${r.pts.map((p, k) => p === 255 || p == null ? '–' : advVoid(k + 1) ? '(' + p + ')' : p).slice(0, lastDay).join(' | ')})`).join('\n') +
       `\n\nWer die Rangliste auch in der App sehen will: diesen Sammel-Code bei „Code aus der Gruppe“ einfügen:\n${advGroupCode()}`;
     const ta = $('advShareTxt'); ta.value = txt; ta.classList.remove('hidden'); ta.select();
     try { navigator.clipboard.writeText(txt).then(() => { $('advShareOk').textContent = 'Rangliste kopiert! Jetzt in die Gruppe schicken.'; }, () => { $('advShareOk').textContent = 'Text markieren und kopieren.'; }); }
@@ -2217,7 +2220,7 @@ function setupAdvent() {
 function advShareText(n) {
   const t = advTotals(adv.d), code = advCode();
   const url = /^https?:/.test(location.protocol) && !/claude|usercontent|anthropic/.test(location.hostname) ? `\n${location.href.split('#')[0]}#advent` : '';
-  const today = n && adv.d[n] ? `Türchen ${n}: ${adv.d[n].f} Punkte ${starStr(adv.d[n].fs)}\n` : '';
+  const today = n && adv.d[n] ? `Türchen ${n}: ${adv.d[n].f} Punkte ${starStr(adv.d[n].fs)}${advVoid(n) ? ' (zählt nicht)' : ''}\n` : '';
   return `🎄 Schafkopf-Adventskalender${adv.group ? ' · ' + adv.group : ''}\n${today}${adv.name}: ${t.done}/24 Türchen · ${t.total} Punkte gesamt\nMein Code:\n${code}${url}`;
 }
 let pendingShare = 0;
@@ -2667,8 +2670,20 @@ function startGame(d) {
   curDeal = d; evalToken++; userTurn = false; holdTrick = false;
   closeModal();
   if (d.type === 'sau' && d.declarer === 0 && typeof isFirstAdv === 'function' && isFirstAdv() && adv.run && adv.run.n === levelMode.n && adv.run.calledSuit >= 0) d = Object.assign({}, d, { calledSuit: adv.run.calledSuit });
+  else if (d.announceCall && d.calledSuit >= 0) return announceCall(d);
   else if (d.type === 'sau' && d.declarer === 0) return askCall(d);
   begin(d, null);
+}
+function announceCall(d) {
+  // Adventskalender: Rufsau ist vorgegeben, damit alle dieselben Voraussetzungen haben
+  const R = RULES.sau;
+  openModal(`<h2>Du spielst ein Sauspiel auf die ${SUITS[d.calledSuit]}-Sau</h2>
+    <p>Die Rufsau ist bei diesem Türchen vorgegeben – so spielen alle exakt dasselbe Spiel.</p>
+    ${fanHTML(sortHand(d.hands[0], R), 'big')}
+    <div class="btnrow"><button class="btn primary" id="callGo">Los geht's</button></div>
+    <div class="btnrow"><button class="btn" id="callBack">Zurück</button></div>`, false);
+  $('callBack').onclick = () => { closeModal(); if (levelMode || warmup) goBackFromGame(); else showHome(); };
+  $('callGo').onclick = () => { closeModal(); begin(d, null); };
 }
 function askCall(d) {
   const h = d.hands[0], rec = recommendedCall(h), cs = callableSuits(h);
@@ -3179,7 +3194,7 @@ function showEnd() {
   if ($('mLvlNext')) $('mLvlNext').onclick = () => startLevel(levelMode.idx + 1);
   if (levelMode && levelMode.kind === 'adv' || warmup) { $('mSet').classList.add('hidden'); $('mNew').classList.add('hidden'); }
   if (levelMode) { $('mNew').textContent = 'Freies Training'; $('mNew').classList.remove('primary'); $('mReplay').textContent = levelMode.kind === 'adv' ? 'Nochmal spielen (Übung)' : 'Level nochmal (Übung)'; }
-  $('mReplay').onclick = () => startGame(Object.assign({}, curDeal, { calledSuit: curDeal.declarer === 0 && curDeal.type === 'sau' ? -1 : curDeal.calledSuit }));
+  $('mReplay').onclick = () => startGame(Object.assign({}, curDeal, { calledSuit: curDeal.declarer === 0 && curDeal.type === 'sau' && !curDeal.announceCall ? -1 : curDeal.calledSuit }));
   $('mNew').onclick = () => { levelMode = null; warmup = false; newGame(); };
   $('mSet').onclick = openSettings;
 }
