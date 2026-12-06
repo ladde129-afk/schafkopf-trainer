@@ -1951,6 +1951,12 @@ function mergeFriend(f) {
   if (!ex) { adv.friends.push({ group: f.group, name: f.name, pts: f.pts.slice() }); return; }
   for (let k = 0; k < 24; k++) if ((ex.pts[k] === 255 || ex.pts[k] == null) && f.pts[k] !== 255 && f.pts[k] != null) ex.pts[k] = f.pts[k];
 }
+// eigene Ergebnisse, die auf diesem Gerät fehlen, aus einem Code wiederherstellen
+function restoreOwn(pts) {
+  let r = 0;
+  (pts || []).forEach((p, k) => { if (p !== 255 && p != null && !adv.d[k + 1]) { adv.d[k + 1] = { f: p, fs: 0, b: p, bs: 0, rest: 1 }; r++; } });
+  return r;
+}
 function dedupeFriends() {
   const old = adv.friends; adv.friends = [];
   old.forEach(mergeFriend);
@@ -2105,6 +2111,7 @@ function showAdvent() {
   if (!advIntroShown) { advIntroShown = true; try { localStorage.setItem('skAdvIntro', '1'); } catch (e) { } showAdvIntro(); }
 }
 function renderAdvent() {
+  if (adv.name) { const mine = adv.friends.filter(f => pkey(f.name) === pkey(adv.name)); let r = 0; mine.forEach(f => r += restoreOwn(f.pts)); if (r) saveAdv(); }
   const t = advTotals(adv.d);
   $('advTotal').innerHTML = `<div><b>${t.done}</b><span>von 24 Türchen</span></div><div><b>${t.total}</b><span>Punkte</span></div><div><b>${t.stars}</b><span>Sterne</span></div>`;
   $('advName').value = adv.name; $('advGroup').value = adv.group;
@@ -2189,15 +2196,15 @@ function setupAdvent() {
     const gc = parseAdvGroupCode($('advCode').value);
     if (gc) {
       if (normGroup(adv.group) !== normGroup(gc.group)) { $('advErr').textContent = `Dieser Sammel-Code gehört zur Gruppe „${gc.group}“. Trag oben denselben Gruppennamen ein.`; return; }
-      let n = 0;
+      let n = 0, own = 0;
       for (const f of gc.players) {
-        if (pkey(f.name) === pkey(adv.name) && playedHere()) continue;
+        if (pkey(f.name) === pkey(adv.name)) { own += restoreOwn(f.pts); continue; }
         mergeFriend({ group: gc.group, name: f.name, pts: f.pts });
         n++;
       }
       $('advErr').textContent = ''; $('advCode').value = '';
-      $('advShareOk').textContent = `Sammel-Code übernommen: ${n} Mitspieler aktualisiert.`;
-      saveAdv(); renderAdvBoard(); return;
+      $('advShareOk').textContent = `Sammel-Code übernommen: ${n} Mitspieler aktualisiert.` + (own ? ` Deine fehlenden Ergebnisse sind wieder da (${own} Türchen).` : '');
+      saveAdv(); if (own) renderAdvent(); else renderAdvBoard(); return;
     }
     const f = parseAdvCode($('advCode').value);
     if (!f) { $('advErr').textContent = 'Das ist kein gültiger Adventskalender-Code (er beginnt mit „SKA1.“).'; return; }
@@ -2220,8 +2227,10 @@ function setupAdvent() {
 function advShareText(n) {
   const t = advTotals(adv.d), code = advCode();
   const url = /^https?:/.test(location.protocol) && !/claude|usercontent|anthropic/.test(location.hostname) ? `\n${location.href.split('#')[0]}#advent` : '';
-  const today = n && adv.d[n] ? `Türchen ${n}: ${adv.d[n].f} Punkte ${starStr(adv.d[n].fs)}${advVoid(n) ? ' (zählt nicht)' : ''}\n` : '';
-  return `🎄 Schafkopf-Adventskalender${adv.group ? ' · ' + adv.group : ''}\n${today}${adv.name}: ${t.done}/24 Türchen · ${t.total} Punkte gesamt\nMein Code:\n${code}${url}`;
+  const e = n && adv.d[n], r = e && e.r;
+  const augTxt = r && r.aug != null ? ` · ${r.aug} Augen (${r.win ? 'gewonnen' : 'verloren'})` : '';
+  const today = e ? `Türchen ${n}: ${e.f} Punkte${augTxt}${advVoid(n) ? ' (zählt nicht)' : ''}\n` : '';
+  return `🎄 ${today}${adv.name}: ${t.done}/24 Türchen\nMein Code:\n${code}${url}`;
 }
 let pendingShare = 0;
 function showSharePrompt(n, after) {
