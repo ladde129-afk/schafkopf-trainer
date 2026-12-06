@@ -2227,6 +2227,7 @@ function setupAdvent() {
 function advShareText(n) {
   const t = advTotals(adv.d), code = advCode();
   const url = /^https?:/.test(location.protocol) && !/claude|usercontent|anthropic/.test(location.hostname) ? `\n${location.href.split('#')[0]}#advent` : '';
+  if (!n) { const ks = Object.keys(adv.d).map(Number); n = ks.length ? Math.max(...ks) : 0; }
   const e = n && adv.d[n], r = e && e.r;
   const augTxt = r && r.aug != null ? ` · ${r.aug} Augen (${r.win ? 'gewonnen' : 'verloren'})` : '';
   const today = e ? `Türchen ${n}: ${e.f} Punkte${augTxt}${advVoid(n) ? ' (zählt nicht)' : ''}\n` : '';
