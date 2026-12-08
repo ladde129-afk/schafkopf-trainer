@@ -1592,6 +1592,20 @@ function faustregel(ctx, c, b) {
 }
 
 // liefert {level:'good'|'ok'|'bad', html, best, chosen, res}
+// Gleichwertige Karten: gleiche Farbe bzw. beide Trumpf, und zwischen ihnen liegt keine Karte mehr,
+// die noch im Spiel ist (auch nicht im aktuellen Stich) – dann wirken beide Karten exakt gleich.
+function equivCards(s, p, a, b) {
+  const R = s.g.rules, cl = R.cls[a];
+  if (a === b) return true;
+  if (cl !== R.cls[b] || Math.abs(PTS[a] - PTS[b]) > 2) return false;
+  const v = x => cl === 4 ? R.tv[x] : R.sv[x];
+  const lo = Math.min(v(a), v(b)), hi = Math.max(v(a), v(b));
+  const between = x => R.cls[x] === cl && v(x) > lo && v(x) < hi;
+  const unseen = unseenMask(s, p);
+  for (let x = 0; x < 32; x++) if (has(unseen, x) && between(x)) return false;
+  for (const t of s.trick) if (between(t.c)) return false;
+  return true;
+}
 function explainMove(s, p, res, chosen) {
   const ctx = trainerContext(s, p);
   const sorted = res.slice().sort((a, b) => b.score - a.score);
@@ -1601,10 +1615,12 @@ function explainMove(s, p, res, chosen) {
   // Ungeschriebene Regeln: Wer nach einer klassischen Schafkopf-Regel spielt, bekommt „Richtig!“,
   // solange die rechnerisch beste Karte nicht deutlich (≥ 6 %) besser ist.
   const rule = diff < 0.06 ? faustregel(ctx, chosen, best.c) : null;
-  if (best.c === chosen || diff < 0.025 || rule) {
+  const same = best.c !== chosen && diff < 0.07 && equivCards(s, p, chosen, best.c);
+  if (best.c === chosen || diff < 0.025 || rule || same) {
     level = 'good'; head = 'Richtig!';
     lines = reasonsGood(ctx, ch, res);
-    if (rule && diff >= 0.025) lines.unshift(`${rule} ${NB(best.c)} wäre rechnerisch nur minimal besser – das ist kein echter Unterschied.`);
+    if (same && diff >= 0.025) lines.unshift(`${NB(chosen)} und ${NB(best.c)} sind hier gleichwertig – zwischen den beiden liegt keine Karte mehr im Spiel, sie stechen also genau dieselben Karten. Der kleine Unterschied in der Simulation ist nur Zufall.`);
+    else if (rule && diff >= 0.025) lines.unshift(`${rule} ${NB(best.c)} wäre rechnerisch nur minimal besser – das ist kein echter Unterschied.`);
   } else {
     level = diff < 0.07 ? 'ok' : 'bad';
     head = level === 'ok' ? 'Gut – aber es ging noch etwas besser.' : 'Hier gab es eine bessere Karte.';
