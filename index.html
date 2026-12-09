@@ -1456,6 +1456,8 @@ function generateDealMode(types, role, mode) {
 
 // ===== Erklärungen des Trainers =====
 const pct = x => Math.round(x * 100) + ' %';
+// Gewinnchancen sind Schätzungen über viele mögliche Kartenverteilungen – nie „100 %“ behaupten
+const pctW = x => x >= 0.995 ? 'über 99 %' : x <= 0.005 ? 'unter 1 %' : pct(x);
 const augTxt = x => Math.round(x);
 const NB = c => '<b>' + cardName(c) + '</b>';
 
@@ -1532,14 +1534,14 @@ function reasonsCompare(ctx, best, ch) {
   if (!out.length) {
     const tricksLeft = 8 - s.trickNo;
     out.push(best.win - ch.win >= 0.04
-      ? `Die Simulationen zeigen: Nach ${NB(b)} läuft das restliche Spiel (noch ${tricksLeft} Stiche) für deine Partei besser – sie gewinnt in ${pct(best.win)} statt ${pct(ch.win)} der Fälle.`
+      ? `Die Simulationen zeigen: Nach ${NB(b)} läuft das restliche Spiel (noch ${tricksLeft} Stiche) für deine Partei besser – sie gewinnt in ${pctW(best.win)} statt ${pctW(ch.win)} der Fälle.`
       : `Am Ergebnis ändert sich wenig, aber mit ${NB(b)} holt deine Partei in den restlichen ${tricksLeft} Stichen mehr Augen heraus.`);
   }
   return out;
 }
 function bilanz(best, ch) {
   const d = Math.round(best.aug - ch.aug);
-  return `<span class="bil"><b>Ganzes Spiel:</b> ${cardName(best.c)} → ${pct(best.win)} Gewinnchance, Ø ${augTxt(best.aug)} Augen · ${cardName(ch.c)} → ${pct(ch.win)}, Ø ${augTxt(ch.aug)} Augen${d >= 1 ? ` <b class="minus">(−${d} Augen)</b>` : ''}</span>`;
+  return `<span class="bil"><b>Ganzes Spiel:</b> ${cardName(best.c)} → ${pctW(best.win)} Gewinnchance, Ø ${augTxt(best.aug)} Augen · ${cardName(ch.c)} → ${pctW(ch.win)}, Ø ${augTxt(ch.aug)} Augen${d >= 1 ? ` <b class="minus">(−${d} Augen)</b>` : ''}</span>`;
 }
 
 function basicsOn() { return typeof cfg === 'undefined' || cfg.basics !== 'aus'; }
@@ -1573,7 +1575,7 @@ function reasonsGood(ctx, r, res) {
       tip('Als Gegenspieler eine Farbe anzuspielen ist hier richtig.');
   }
   const sch = r.s91 >= 0.15 ? ` Gegner Schneider in ${pct(r.s91)} der Fälle.` : r.s30 >= 0.15 ? ` Schneider-Gefahr für euch: ${pct(r.s30)}.` : '';
-  out.push(`<span class="bil"><b>Ganzes Spiel:</b> Gewinnchance ${pct(r.win)}, deine Partei holt im Schnitt ${augTxt(r.aug)} Augen.${sch}</span>` + (r.win < 0.03 ? ' Das Spiel ist praktisch verloren – jetzt geht es nur noch darum, möglichst viele Augen zu retten.' : r.win > 0.97 ? ' Das Spiel ist praktisch gewonnen.' : ''));
+  out.push(`<span class="bil"><b>Ganzes Spiel:</b> geschätzte Gewinnchance ${pctW(r.win)}, deine Partei holt im Schnitt ${augTxt(r.aug)} Augen.${sch}</span>` + (r.win < 0.03 ? ' Das Spiel ist praktisch verloren – jetzt geht es nur noch darum, möglichst viele Augen zu retten.' : r.win > 0.97 ? ' Nach der Simulation sehr wahrscheinlich gewonnen.' : ''));
   return out;
 }
 
@@ -1717,7 +1719,7 @@ function playReason(s, p, c, res) {
         : `Lässt den Stich laufen und gibt ${N(c)} zu – sich hier mit einer hohen Karte einzumischen, hätte zu viel gekostet.`;
     }
   }
-  if (mine && best) txt += ` <span class="muted">(Simulation: ${pct(mine.win)} Gewinnchance für seine Partei, Ø ${augTxt(mine.aug)} Augen${best.c !== c ? ` – rein rechnerisch minimal vorne läge ${N(best.c)}, aber ${N(c)} ist die natürlichere Karte` : ''})</span>`;
+  if (mine && best) txt += ` <span class="muted">(Simulation: ${pctW(mine.win)} Gewinnchance für seine Partei, Ø ${augTxt(mine.aug)} Augen${best.c !== c ? ` – rein rechnerisch minimal vorne läge ${N(best.c)}, aber ${N(c)} ist die natürlichere Karte` : ''})</span>`;
   return txt;
 }
 
@@ -2940,8 +2942,8 @@ function entryHTML(en, full) {
     html += en.lines.map(l => `<p>${l}</p>`).join('');
   }
   if (en.res) {
-    html += `<details><summary>Alle erlaubten Karten im Vergleich</summary><table><tr><th>Karte</th><th>Gewinnchance</th><th>Ø Augen</th><th>Stich</th></tr>` +
-      en.res.map(r => `<tr class="${r.c === en.chosen ? 'mine' : ''}"><td>${cardName(r.c)}</td><td><span class="bar"><i style="width:${Math.round(r.win * 100)}%"></i></span>${Math.round(r.win * 100)} %</td><td>${Math.round(r.aug)}</td><td>${Math.round(r.tw * 100)} %</td></tr>`).join('') +
+    html += `<details><summary>Alle erlaubten Karten im Vergleich</summary><table><tr><th>Karte</th><th>Gewinnchance (geschätzt)</th><th>Ø Augen</th><th>Stich</th></tr>` +
+      en.res.map(r => `<tr class="${r.c === en.chosen ? 'mine' : ''}"><td>${cardName(r.c)}</td><td><span class="bar"><i style="width:${Math.round(r.win * 100)}%"></i></span>${pctW(r.win)}</td><td>${Math.round(r.aug)}</td><td>${Math.round(r.tw * 100)} %</td></tr>`).join('') +
       `</table><p class="muted">Grundlage: ${en.res[0].n} zufällige Kartenverteilungen, die zum bisherigen Spielverlauf passen, jeweils zu Ende gespielt. „Stich“ = wie oft deine Partei den aktuellen Stich bekommt.</p></details>`;
   }
   return html;
@@ -3112,15 +3114,20 @@ function analyzeGame(mine, won, myAug, myGame) {
     // War der bessere Weg ein Zug, der ohne Kenntnis der Karten im Schnitt schlechter ist? Dann ist das kein Fehler, sondern Glück.
     const avgOf = (t, c) => { const r = t.m.e.res.find(x => x.c === c); return r ? r.win : 0; };
     const odd = t => t.m.e.level === 'good' && avgOf(t, t.c) < avgOf(t, t.m.e.chosen.c) - 0.025;
-    const oddShort = t => odd(t) ? ' – allerdings nur mit einem unkonventionellen Zug, der ohne Kenntnis der Karten im Schnitt schlechter ist' : '';
+    // Dein Zug war „Richtig“, die Alternative ohne Kenntnis der Karten aber gleich gut: kein Fehler, nur Kartenglück
+    const fair = t => t.m.e.level === 'good' && !odd(t);
+    const fairTxt = t => ` <b>Dein Zug war trotzdem richtig:</b> Ohne die Karten der anderen zu kennen, waren ${cardName(t.c)} und ${cardName(t.m.e.chosen.c)} an dieser Stelle gleich gut. Welche Karte gewinnt, hing nur von der genauen Kartenverteilung ab – das konntest du nicht wissen.`;
+    const oddShort = t => odd(t) ? ' – allerdings nur mit einem unkonventionellen Zug, der ohne Kenntnis der Karten im Schnitt schlechter ist' : fair(t) ? ' – das hing aber nur von der genauen Kartenverteilung ab, dein Zug war genauso richtig' : '';
     if (!won) {
       const oddTxt = t => ` Das wäre allerdings ein <b>unkonventioneller Zug</b> gewesen: Ohne die Karten der anderen zu kennen, gewinnt ${cardName(t.c)} an dieser Stelle im Schnitt nur ${Math.round(avgOf(t, t.c) * 100)} % der Spiele, ${cardName(t.m.e.chosen.c)} dagegen ${Math.round(avgOf(t, t.m.e.chosen.c) * 100)} %. Er hat nur bei genau dieser Kartenverteilung funktioniert – dein Zug war richtig.`;
       if (bestW.win / bestW.n >= 0.5)
         html += odd(bestW)
           ? `<p class="ana ok">◐ <b>Mit genau dieser Kartenverteilung wäre das Spiel zu gewinnen gewesen.</b> ${Desc(bestW)} gewinnt deine Partei in ${bestW.win} von ${bestW.n} Durchläufen (Ø ${avg(bestW)} Augen).${oddTxt(bestW)}</p>`
+          : fair(bestW)
+          ? `<p class="ana ok">◐ <b>Mit genau dieser Kartenverteilung wäre das Spiel zu gewinnen gewesen.</b> ${Desc(bestW)} gewinnt deine Partei in ${bestW.win} von ${bestW.n} Durchläufen (Ø ${avg(bestW)} Augen).${fairTxt(bestW)}</p>`
           : `<p class="ana bad">✗ <b>Ja, das Spiel war zu gewinnen.</b> ${Desc(bestW)} gewinnt deine Partei in ${bestW.win} von ${bestW.n} Durchläufen (Ø ${avg(bestW)} Augen).</p>`;
       else if (bestW.win > 0)
-        html += `<p class="ana ok">◐ <b>Ein Sieg war nur mit Glück drin.</b> Am ehesten ${desc(bestW)} – damit gewinnt deine Partei in ${bestW.win} von ${bestW.n} Durchläufen.${odd(bestW) ? oddTxt(bestW) : ''}</p>`;
+        html += `<p class="ana ok">◐ <b>Ein Sieg war nur mit Glück drin.</b> Am ehesten ${desc(bestW)} – damit gewinnt deine Partei in ${bestW.win} von ${bestW.n} Durchläufen.${odd(bestW) ? oddTxt(bestW) : fair(bestW) ? fairTxt(bestW) : ''}</p>`;
       else
         html += `<p class="ana good">✓ <b>Gewinnen war nicht drin.</b> Egal welche Karte du an deinen Entscheidungspunkten gespielt hättest – deine Partei verliert in allen Durchläufen. Das lag an den Karten, nicht an dir.</p>`;
       if (myAug < 31) {
