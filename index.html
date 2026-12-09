@@ -2089,7 +2089,7 @@ function parseAdvCode(code) { return parseAdvCodes(code)[0] || null; }
 // alle gültigen Codes in einem Text (z. B. mehrere kopierte WhatsApp-Nachrichten auf einmal)
 function parseAdvCodes(code) {
   // robust: ganze WhatsApp-Nachricht, Leerzeichen, Zeilenumbrüche, angehängter Link – alles egal
-  const tries = [code, code.replace(/\s+/g, '')], found = [];
+  const tries = [code, code.replace(/\s+/g, '')], found = [], seen = new Set();
   for (const txt of tries) {
     const re = /SKA1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([a-z0-9]+)/g;
     let m;
@@ -2100,10 +2100,10 @@ function parseAdvCodes(code) {
         const pts = unb64u(m[3]);
         if (!pts.length || pts.length > 24) continue;
         while (pts.length < 24) pts.push(255);
-        found.push({ group: dec(m[1]), name: dec(m[2]), pts });
+        const key = m[1] + '.' + m[2] + '.' + m[3];
+        if (!seen.has(key)) { seen.add(key); found.push({ group: dec(m[1]), name: dec(m[2]), pts }); }
       } catch (e) { }
     }
-    if (found.length) break;
   }
   return found;
 }
