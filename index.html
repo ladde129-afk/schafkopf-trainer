@@ -1484,6 +1484,86 @@ function generateDealMode(types, role, mode) {
   return fallback;
 }
 
+// ===== Exakte Endspiel-Bewertung (ab Türchen 11): die letzten Stiche werden perfekt durchgerechnet =====
+// Statt die restlichen Stiche mit vereinfachten Regeln zu Ende zu spielen, rechnet der Trainer in jeder
+// möglichen Kartenverteilung exakt aus, was bei bestem Spiel aller vier Spieler herauskommt.
+const ENDGAME_TRICKS = 4;   // ab so vielen verbleibenden Stichen exakt
+const ENDGAME_WORLDS = 48;  // Anzahl gezogener Kartenverteilungen
+
+let DD_MEMO = new Map();
+const handKey = st => st.hands.map(h => h.reduce((m, c) => m + 2 ** c, 0)).join(',') + '|' + st.turn;
+// exakter Augen-Zuwachs des Spielers ab Stichbeginn (mit Merker für gleiche Stellungen)
+function ddFromTrickStart(st) {
+  if (st.trickNo >= 8) return 0;
+  const k = handKey(st);
+  const m = DD_MEMO.get(k); if (m !== undefined) return m;
+  const v = ddInTrick(st, -1, 999, declAugen(st));
+  DD_MEMO.set(k, v); return v;
+}
+// Suche innerhalb eines Stichs (Alpha-Beta); Wert = Augen-Zuwachs des Spielers ab base
+function ddInTrick(st, alpha, beta, base) {
+  const p = st.turn, maxi = team(st, p);
+  let L = legal(st, p);
+  if (L.length > 1) L = L.slice().sort((a, b) => PTS[b] - PTS[a]);
+  let best = maxi ? -1 : 999;
+  for (const c of L) {
+    const w = cloneState(st); play(w, p, c);
+    const v = w.trick.length === 0 ? declAugen(w) - base + ddFromTrickStart(w) : ddInTrick(w, alpha, beta, base);
+    if (maxi) { if (v > best) best = v; if (best > alpha) alpha = best; }
+    else { if (v < best) best = v; if (best < beta) beta = best; }
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+function ddFinal(st) {
+  if (st.trickNo >= 8) return declAugen(st);
+  return st.trick.length === 0 ? declAugen(st) + ddFromTrickStart(st) : declAugen(st) + ddInTrick(st, -1, 999, declAugen(st));
+}
+// Exakte Werte für alle erlaubten Karten des Spielers p; überschreibt Gewinnchance und Augen der Schätzung
+function exactEndgame(s, p, res) {
+  const L = res.map(r => r.c), acc = L.map(() => ({ win: 0, aug: 0, s91: 0, s30: 0 }));
+  for (let i = 0; i < ENDGAME_WORLDS; i++) {
+    const world = sampleWorld(s, p), mine = team(world, p); DD_MEMO = new Map();
+    L.forEach((c, j) => {
+      const w = cloneState(world); play(w, p, c);
+      const decl = ddFinal(w), my = mine ? decl : 120 - decl, a = acc[j];
+      a.aug += my; a.win += (mine ? decl >= 61 : decl < 61) ? 1 : 0; if (my >= 91) a.s91++; if (my <= 30) a.s30++;
+    });
+  }
+  return res.map((r, j) => {
+    const a = acc[j], win = a.win / ENDGAME_WORLDS, aug = a.aug / ENDGAME_WORLDS;
+    return Object.assign({}, r, { win, aug, s91: a.s91 / ENDGAME_WORLDS, s30: a.s30 / ENDGAME_WORLDS, score: win + aug / 480, exact: true });
+  });
+}
+function exactEndgameOn(s) {
+  if (8 - s.trickNo > ENDGAME_TRICKS) return false;
+  if (levelMode && levelMode.kind === 'adv' && levelMode.n <= 10) return false;   // Türchen 1–10 bleiben wie gespielt
+  return true;
+}
+
+// gestückelt, damit das Handy nicht einfriert („Trainer rechnet …“)
+function exactEndgameAsync(s, p, res, alive, done) {
+  const L = res.map(r => r.c), acc = L.map(() => ({ win: 0, aug: 0, s91: 0, s30: 0 }));
+  let i = 0;
+  (function step() {
+    if (!alive()) return;
+    const end = Math.min(ENDGAME_WORLDS, i + 6);
+    for (; i < end; i++) {
+      const world = sampleWorld(s, p), mine = team(world, p); DD_MEMO = new Map();
+      L.forEach((c, j) => {
+        const w = cloneState(world); play(w, p, c);
+        const decl = ddFinal(w), my = mine ? decl : 120 - decl, a = acc[j];
+        a.aug += my; a.win += (mine ? decl >= 61 : decl < 61) ? 1 : 0; if (my >= 91) a.s91++; if (my <= 30) a.s30++;
+      });
+    }
+    if (i < ENDGAME_WORLDS) return setTimeout(step, 0);
+    done(res.map((r, j) => {
+      const a = acc[j], win = a.win / ENDGAME_WORLDS, aug = a.aug / ENDGAME_WORLDS;
+      return Object.assign({}, r, { win, aug, s91: a.s91 / ENDGAME_WORLDS, s30: a.s30 / ENDGAME_WORLDS, score: win + aug / 480, exact: true });
+    }));
+  })();
+}
+
 // ===== Erklärungen des Trainers =====
 const pct = x => Math.round(x * 100) + ' %';
 // Gewinnchancen sind Schätzungen über viele mögliche Kartenverteilungen – nie „100 %“ behaupten
@@ -2885,10 +2965,12 @@ function startUserTurn() {
     const n = Math.min(50, TRAINER_K - done);
     evalBatch(snap, 0, L, acc, n); done += n;
     if (done < TRAINER_K) return setTimeout(chunk, 0);
-    evalRes = finalize(acc);
-    setStatus(youTxt);
-    render();
-    usePreselection();
+    const fin = r => { evalRes = r; setStatus(youTxt); render(); usePreselection(); };
+    const est = finalize(acc);
+    if (typeof exactEndgameOn === 'function' && exactEndgameOn(snap)) {
+      try { return exactEndgameAsync(snap, 0, est, () => token === evalToken, fin); } catch (e) { }
+    }
+    fin(est);
   })();
 }
 function onCardClick(c) {
@@ -3926,6 +4008,31 @@ openAlbum = function () {
     } catch (e) { }
     return r;
   };
+})();
+
+// ===== Schutz: Türchen mit veralteten Karten gespielt (alte, zwischengespeicherte Version) =====
+// Passen die gespielten Karten nicht zum aktuellen Türchen und ist es noch offen, darf es einmal neu gespielt werden.
+(function () {
+  function staleCheck() {
+    let changed = false;
+    for (const k in adv.d) {
+      const n = +k, e = adv.d[k], L = ADVENT.find(x => x.n === n);
+      if (!L || !e || !e.r || !e.r.tr || !doorOpen(n)) continue;
+      const mine = []; e.r.tr.forEach(t => t.forEach(([p, c]) => { if (p === 0) mine.push(c); }));
+      if (!mine.length || mine.every(c => L.hands[0].includes(c))) continue;
+      adv.stale = adv.stale || {}; adv.stale[n] = e.f;
+      delete adv.d[k]; changed = true;
+    }
+    if (changed) {
+      saveAdv();
+      setTimeout(() => {
+        try { openModal(`<h2>Türchen nochmal spielen</h2><p>Du hast heute eine <b>veraltete Version</b> des Türchens gespielt – mit anderen Karten als alle anderen. Damit es fair bleibt, darfst du es jetzt <b>einmal mit den richtigen Karten</b> spielen. Dein altes Ergebnis zählt nicht.</p><p class="muted small">Schick danach deinen neuen Code an den Spielleiter.</p><div class="btnrow"><button class="btn primary" onclick="closeModal()">Alles klar</button></div>`); } catch (e) { }
+      }, 300);
+    }
+    return changed;
+  }
+  const _ra = renderAdvent;
+  renderAdvent = function () { try { staleCheck(); } catch (e) { } return _ra.apply(this, arguments); };
 })();
 
 
