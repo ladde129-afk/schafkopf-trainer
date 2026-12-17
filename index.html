@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="build" content="20261217213940">
+<meta name="build" content="20261217230812">
 <title>Schafkopf-Trainer</title>
 <style>
 :root{--felt:#1f6b45;--felt2:#14502f;--wood:#3a2718;--cream:#fbf7ef;--ink:#2a2118;--muted:#7a6d5e;--good:#2e8b57;--ok:#c98a12;--bad:#c0392b;--line:#e6dccb}
@@ -2999,7 +2999,7 @@ function askKontra(d) {
         <tr><td>Ihr gewinnt</td><td>+30</td><td class="kg">+60</td></tr>
         <tr><td>Ihr verliert</td><td>+10*</td><td class="kb">−20</td></tr></table>
       <p class="small">Mit Kontra gibt es also <b>30 Punkte mehr</b>, wenn ihr gewinnt – aber <b>30 Punkte weniger</b>, wenn ihr verliert. Die Punkte für deine Züge und Augen bleiben gleich. <span class="small">(* +10 nur, wenn ihr aus dem Schneider seid)</span><br>
-      Dazu zählt die Entscheidung selbst wie ein eigener Zug – richtig oder falsch.<br>
+      Gibst du Kontra, zählt diese Entscheidung wie ein eigener Zug. Ohne Kontra wird sie nicht gewertet.<br>
       <b>Faustregel:</b> Kontra lohnt sich, wenn ihr das Spiel eher gewinnt als verliert. Bist du unsicher, ist „Weiter ohne Kontra“ die sichere Wahl.</p>
     </div>
     <div class="btnrow"><button class="btn primary" id="kontraYes">Kontra!</button><button class="btn" id="kontraNo">Weiter ohne Kontra</button></div>
@@ -3013,7 +3013,9 @@ function kontraEntry(d) {
   const why = d.kontra === 'good'
     ? `Mit diesem Blatt gewinnt eure Partei laut Simulation in etwa ${d.kp} % der Fälle – da lohnt sich Kontra (ab etwa 50 %).`
     : `Dein Blatt sieht stark aus, aber laut Simulation gewinnt eure Partei nur in etwa ${d.kp} % der Fälle. ${NAMES[d.declarer]} hat genug Trumpf, um durchzukommen – Kontra wäre ein teures Risiko.`;
-  return { level: right ? 'good' : 'bad', title: d.kontraOn ? 'Ansage: Kontra!' : 'Ansage: kein Kontra', head: right ? (d.kontraOn ? 'Richtig – Kontra war mutig und gut.' : 'Richtig – kein Kontra war klug.') : (d.kontraOn ? 'Kontra war hier zu riskant.' : 'Hier hättest du Kontra geben sollen.'), lines: [why] };
+  // Ohne Kontra wird die Entscheidung nicht gewertet – verzichten ist nie ein Fehler, man verschenkt nur die Chance auf mehr Punkte
+  if (!d.kontraOn) return { level: 'good', counts: false, title: 'Ansage: kein Kontra', head: d.kontra === 'good' ? 'Kein Kontra – das zählt nicht gegen dich.' : 'Richtig – kein Kontra war klug.', lines: [d.kontra === 'good' ? why + ' Mit Kontra hättest du 30 Punkte mehr holen können.' : why] };
+  return { level: right ? 'good' : 'bad', counts: true, title: 'Ansage: Kontra!', head: right ? 'Richtig – Kontra war mutig und gut.' : 'Kontra war hier zu riskant.', lines: [why] };
 }
 function askCall(d) {
   const h = d.hands[0], rec = recommendedCall(h), cs = callableSuits(h);
@@ -3267,7 +3269,7 @@ function endGame() {
     const L = curLevel();
     const ok = moveLog.filter(m => m.e.level === 'ok').length;
     let kc = choice, kg = good;
-    if (curDeal.kontra) { const ke = kontraEntry(curDeal); kc++; if (ke.level === 'good') kg++; addEntry(ke); }
+    if (curDeal.kontra) { const ke = kontraEntry(curDeal); if (ke.counts) { kc++; if (ke.level === 'good') kg++; } addEntry(ke); }
     const sc = adventScore({ n: levelMode.n, myAug, win, choice: kc, good: kg, ok, kontra: !!(curDeal.kontra && curDeal.kontraOn) });
     const st = recordAdvent(L.n, sc), e = adv.d[L.n];
     if (st === 'first') pendingShare = L.n;
