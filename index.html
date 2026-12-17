@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="build" content="20261212110313">
+<meta name="build" content="20261217213940">
 <title>Schafkopf-Trainer</title>
 <style>
 :root{--felt:#1f6b45;--felt2:#14502f;--wood:#3a2718;--cream:#fbf7ef;--ink:#2a2118;--muted:#7a6d5e;--good:#2e8b57;--ok:#c98a12;--bad:#c0392b;--line:#e6dccb}
@@ -909,6 +909,7 @@ main>*{min-width:0}
 .kinfo{background:rgba(0,0,0,.04);border-radius:12px;padding:10px 12px;margin:8px 0}
 .ktab{width:100%;table-layout:fixed;border-collapse:collapse;margin:6px 0;font-size:15px}.ktab th,.ktab td{padding:4px 6px;text-align:center;border-bottom:1px solid rgba(0,0,0,.08)}.ktab td:first-child,.ktab th:first-child{text-align:left}
 .ktab .kg{color:#1f8a3b;font-weight:700}.ktab .kb{color:#c0392b;font-weight:700}
+.kgo{text-align:center;font-weight:900;font-size:20px;letter-spacing:.5px;color:#c0392b;margin:2px 0 8px;text-transform:uppercase}
 </style>
 </head>
 <body>
@@ -1448,8 +1449,21 @@ function cheapestSufficient(s, p, c) {
   if ((c & 7) === 0) { const z = c + 1; if (L.includes(z) && beatsCard(R, lc, wc, z)) return z; }
   return c;
 }
+// Spieler im Rufspiel spielt die Ruffarbe nicht selbst an – außer mit triftigem Grund:
+// kein Trumpf mehr auf der Hand, Spielende (ab Stich 6) oder jede andere Karte klar schlechter (> 10 %)
+function avoidCallLead(s, p, r) {
+  const g = s.g, R = g.rules;
+  if (g.type !== 'sau' || p !== g.declarer || s.trick.length || has(s.played, g.calledAce) || !r.res) return r.c;
+  if (R.cls[r.c] !== g.calledSuit) return r.c;
+  if (s.trickNo >= 5 || !s.hands[p].some(c => R.tv[c] > 0)) return r.c;
+  const sc = x => (x.adj !== undefined ? x.adj : x.score);
+  const best = r.res.reduce((a, b) => sc(b) > sc(a) ? b : a);
+  const alt = r.res.filter(x => R.cls[x.c] !== g.calledSuit).sort((a, b) => sc(b) - sc(a))[0];
+  return alt && sc(best) - sc(alt) <= 0.10 ? alt.c : r.c;
+}
 function botChooseEx(s, p, K, opts) {
-  const r = botChooseCore(s, p, K);
+  let r = botChooseCore(s, p, K);
+  if (opts && opts.noCall && r.res) { const c2 = avoidCallLead(s, p, r); if (c2 !== r.c) r = { c: c2, res: r.res }; }
   if (opts && opts.cheap && r.res) { const c2 = cheapestSufficient(s, p, r.c); if (c2 !== r.c) return { c: c2, res: r.res, cheap: true }; }
   return r;
 }
@@ -1670,6 +1684,9 @@ function reasonsCompare(ctx, best, ch) {
       out.push(`Du kannst ${SUITS[ctx.lc]} nicht bedienen – also stich mit Trumpf, statt nur eine Karte abzuwerfen.` + (PTS[c] >= 10 && ctx.fr !== true ? ` Mit ${NB(c)} hast du dem Gegner sogar ${PTS[c]} Augen geschenkt.` : ''));
     if (ctx.fr === true && PTS[b] > PTS[c] + 4)
       out.push(`Dein Partner liegt im Stich vorne – da wird <i>geschmiert</i>: ${NB(b)} bringt ${PTS[b]} Augen in euren Stich, ${NB(c)} nur ${PTS[c]}.`);
+    // Augen sichern: beide Trümpfe stechen, aber die höhere Karte kommt später sowieso nicht mehr durch
+    if (ctx.isT(b) && ctx.isT(c) && ctx.beats(b) && ctx.beats(c) && PTS[b] > PTS[c] && !ctx.boss(b))
+      out.push(`Beide Karten stechen hier. Aber es ist noch ein höherer Trumpf draußen – ${NB(b)} kommt am Ende wahrscheinlich nicht mehr durch. Stichst du jetzt mit ${NB(b)}, landen seine ${PTS[b]} Augen sicher bei dir statt später beim Gegner.`);
     if (ctx.fr === true && ctx.beats(c) && !ctx.beats(b)) {
       if (safeTrick(s, ctx.p)) out.push(`Du hast deinen eigenen Partner überstochen – der Stich gehörte euch schon. Die hohe Karte fehlt dir später.`);
       else out.push(`Dein Partner liegt vorne, aber nach dir kommt noch ein Gegner. Stichst du mit ${NB(c)}, kann er darüber stechen – dann sind Trumpf und Stich weg. Mit ${NB(b)} hebst du dir ${NB(c)} für später auf.`);
@@ -1797,6 +1814,8 @@ function inferWhy(s, p) {
   const t = inf.why.slice(-2).map(x => `${nm(x.q)} hat die ${cardName(x.ace)} nicht, sonst hätte er nicht den ${cardName(x.c)} zugegeben`);
   return ' (' + t.join('; ') + ')';
 }
+// ab Türchen 18 (und im Training): Konventionen haben Vorrang, wenn Karten rechnerisch fast gleich sind
+function rule18() { return typeof levelMode === 'undefined' || !levelMode || (levelMode.kind === 'adv' && levelMode.n >= 18); }
 function smearOk(s, p, c, b) {
   if (typeof levelMode !== 'undefined' && levelMode && !(levelMode.kind === 'adv' && levelMode.n >= 13)) return false;
   if (!s.trick.length || !safeTrick(s, p)) return false;
@@ -1814,7 +1833,8 @@ function explainMove(s, p, res, chosen) {
   // solange die rechnerisch beste Karte nicht deutlich (≥ 6 %) besser ist.
   const rule = diff < 0.06 ? faustregel(ctx, chosen, best.c) : null;
   const same = best.c !== chosen && diff < 0.07 && equivCards(s, p, chosen, best.c);
-  if (best.c === chosen || diff < 0.025 || rule || same) {
+  // In Stich 1 ist die Schätzung am ungenauesten (8 Stiche liegen noch vor einem) – ab Türchen 18 etwas mehr Spielraum
+  if (best.c === chosen || diff < (s.trickNo === 0 && rule18() ? 0.035 : 0.025) || rule || same) {
     level = 'good'; head = 'Richtig!';
     lines = reasonsGood(ctx, ch, res);
     if (same && diff >= 0.025) lines.unshift(`${NB(chosen)} und ${NB(best.c)} sind hier gleichwertig – zwischen den beiden liegt keine Karte mehr im Spiel, sie stechen also genau dieselben Karten. Der kleine Unterschied in der Simulation ist nur Zufall.`);
@@ -1829,6 +1849,11 @@ function explainMove(s, p, res, chosen) {
       level = 'good'; head = 'Richtig!';
       lines = [`Der Stich gehört schon deinem Partner und kann nicht mehr verloren gehen. Mit ${NB(chosen)} schmierst du ${PTS[chosen]} Augen hinein und behältst deinen hohen Trumpf – genauso gut wie ${NB(best.c)}.`, bilanz(best, ch)];
     }
+    // Gegenspieler spielt Farbe an, Trumpf wäre nur minimal besser (ab Türchen 18): die übliche Karte ist richtig
+    if (level !== 'good' && rule18() && !s.trick.length && !team(s, p) && s.g.rules.tv[best.c] > 0 && !(s.g.rules.tv[chosen] > 0) && best.score - ch.score < 0.04) {
+      level = 'good'; head = 'Richtig!';
+      lines = [`Als Gegenspieler eine Farbe anzuspielen ist die übliche und hier richtige Karte. ${NB(best.c)} (Trumpf) wäre rechnerisch nur minimal besser – das ist kein echter Unterschied.`, bilanz(best, ch)];
+    }
     // Sicherheitsnetz: wer aus dem bisherigen Spiel richtig schließt, wo eine Sau sitzt, bekommt kein ✗
     if (level === 'bad' && ch.strict !== undefined) {
       const sb = Math.max(...res.map(r => r.strict));
@@ -1840,7 +1865,7 @@ function explainMove(s, p, res, chosen) {
   }
   // Ungeschriebene Regel: Als Gegenspieler spielt man keinen Trumpf an. Ist eine Farbkarte praktisch
   // gleich gut, gibt es für das Trumpf-Anspielen höchstens „Gut – aber …“.
-  if (level === 'good' && s.trickNo === 0 && !s.trick.length && !team(s, p)) {
+  if (level === 'good' && (s.trickNo === 0 || rule18()) && !s.trick.length && !team(s, p)) {
     const R = s.g.rules, isT = x => R.tv[x] > 0;
     if (isT(chosen)) {
       const nt = sorted.find(r => !isT(r.c));
@@ -2712,7 +2737,7 @@ function advRunReplay() {
       play(S, 0, c);
     } else {
       setRNG(levelSeed('B' + p));
-      const r = botChooseEx(S, p, 250, { cheap: levelMode && levelMode.kind === 'adv' && levelMode.n >= 12 });
+      const r = botChooseEx(S, p, 250, { cheap: levelMode && levelMode.kind === 'adv' && levelMode.n >= 12, noCall: levelMode && levelMode.kind === 'adv' && levelMode.n >= 18 });
       playLog.push({ trick: S.trickNo, p, c: r.c, reason: '', entry: null });
       play(S, p, r.c);
     }
@@ -2968,12 +2993,13 @@ function askKontra(d) {
     <p>Du bist Gegenspieler. Traust du dir zu, das Spiel zu schlagen? Dann gib <b>Kontra</b>!</p>
     ${fanHTML(sortHand(d.hands[0], G0.rules), 'big')}
     <div class="kinfo">
+      <div class="kgo">🔥 Go big or go home! 🔥</div>
       <b>Was steht auf dem Spiel?</b>
       <table class="ktab"><tr><th></th><th>ohne Kontra</th><th>mit Kontra</th></tr>
         <tr><td>Ihr gewinnt</td><td>+30</td><td class="kg">+60</td></tr>
         <tr><td>Ihr verliert</td><td>+10*</td><td class="kb">−20</td></tr></table>
       <p class="small">Mit Kontra gibt es also <b>30 Punkte mehr</b>, wenn ihr gewinnt – aber <b>30 Punkte weniger</b>, wenn ihr verliert. Die Punkte für deine Züge und Augen bleiben gleich. <span class="small">(* +10 nur, wenn ihr aus dem Schneider seid)</span><br>
-      Dazu wird die Entscheidung selbst wie ein Zug bewertet: richtig entschieden <b>+10</b>, falsch <b>0</b>.<br>
+      Dazu zählt die Entscheidung selbst wie ein eigener Zug – richtig oder falsch.<br>
       <b>Faustregel:</b> Kontra lohnt sich, wenn ihr das Spiel eher gewinnt als verliert. Bist du unsicher, ist „Weiter ohne Kontra“ die sichere Wahl.</p>
     </div>
     <div class="btnrow"><button class="btn primary" id="kontraYes">Kontra!</button><button class="btn" id="kontraNo">Weiter ohne Kontra</button></div>
@@ -3055,7 +3081,7 @@ function step() {
   setTimeout(() => {
     if (myGame !== gameNo) return;
     setRNG(levelMode ? levelSeed('B' + p) : Math.random);
-    const r = botChooseEx(S, p, levelMode ? (levelMode.kind === 'adv' ? 250 : 150) : (cfg.bot === 'stark' ? 300 : 120), { cheap: !levelMode || (levelMode.kind === 'adv' && levelMode.n >= 12) });
+    const r = botChooseEx(S, p, levelMode ? (levelMode.kind === 'adv' ? 250 : 150) : (cfg.bot === 'stark' ? 300 : 120), { cheap: !levelMode || (levelMode.kind === 'adv' && levelMode.n >= 12), noCall: !levelMode || (levelMode.kind === 'adv' && levelMode.n >= 18) });
     let reason = '';
     try { reason = playReason(S, p, r.c, r.res); } catch (e) { reason = ''; }
     doPlay(p, r.c, reason);
